@@ -611,13 +611,16 @@ function renderMenu(){
 }
 $('sName').onchange=e=>{site.name=e.target.value||'My property';saveSite()};
 $('sCrs').onchange=e=>{
- if(site.points.length&&!confirm('Changing the coordinate system re-expresses the recorded points. Continue?')){e.target.value=site.crs;return}
+ const want=e.target.value;e.target.value=site.crs||'or-n';
+ if(site.points.length)confirmBox('Change coordinate system?','Recorded points keep their positions; their northings and eastings are recalculated in the new system.',()=>changeCrs(want));else changeCrs(want);
+};
+function changeCrs(want){
  const pts=site.points.map(p=>({p,ll:{lat:p.lat,lon:p.lon}}));const oll=site.origin?crs().p.inv(site.origin.x,site.origin.y):null;
- site.crs=e.target.value;
+ site.crs=want;
  if(oll){const o=crs().p.fwd(oll.lat,oll.lon);site.origin={x:o.x,y:o.y}}
  for(const {p,ll} of pts){const s=crs().p.fwd(ll.lat,ll.lon);p.n=+s.y.toFixed(3);p.e=+s.x.toFixed(3)}
  computeK();if(me.ll)me.g=geoToG(me.ll.lat,me.ll.lon);if(sim.g&&me.g)sim.g={...me.g};vertCache=null;target=null;saveSite();renderMenu();renderStats();renderBar();fitAll();
-};
+}
 $('sElev').onchange=e=>{const v=parseFloat(e.target.value);site.elevFt=isNaN(v)?null:v;computeK();vertCache=null;saveSite();renderMenu()};
 $('oAvg').onchange=e=>{opt.avg=Math.max(1,Math.min(300,parseInt(e.target.value,10)||10));saveOpt()};
 $('oPole').onchange=e=>{opt.pole=parseFloat(e.target.value)||0;saveOpt()};
