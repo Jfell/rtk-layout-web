@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>RTK Layout</title>
+<meta name="claude:search" content="A browser prototype for laying out a property with GPS: record survey points in Oregon State Plane feet, import a DXF site plan, align it to recorded points, and walk to each corner with a stakeout readout in feet and inches. Includes a simulator and a demo plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1210;--panel:#1a1f1b;--line:#2c342e;--ink:#f2f4ef;--dim:#9aa69c;--amber:#ffb000;--red:#ff3b30;--green:#3ddc68;--blue:#3aa0ff;--plan:#cfd8d0;--ground:#151a17}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#bar{background:#000;padding:8px 10px;border-bottom:1px solid var(--line);font-family:"Barlow Condensed",sans-serif;min-height:92px}
+#bar .lbl{font-size:16px;color:var(--dim);display:flex;justify-content:space-between;gap:8px}
+#big{font-size:46px;font-weight:800;line-height:1.05;letter-spacing:.3px}
+#big.on{color:var(--green)}#big.near{color:var(--amber)}
+#dirs{display:flex;gap:16px;font-size:24px;font-weight:700}
+#dirs span b{color:var(--amber)}
+#mapwrap{position:relative;overflow:hidden;background:var(--ground)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#msg{position:absolute;left:10px;right:70px;top:10px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.8);font-size:15px;display:none}
+#msg.show{display:block}
+#mapbtns{position:absolute;right:10px;top:10px;display:grid;gap:8px}
+#mapbtns button{width:48px;height:48px;padding:0;font-size:22px;background:rgba(0,0,0,.62)}
+#mapbtns button.hot{background:var(--green)}
+#scale{position:absolute;left:10px;bottom:10px;font:600 13px Barlow;color:var(--dim)}
+#scale i{display:block;height:4px;border:2px solid var(--dim);border-top:0;margin-bottom:2px}
+#stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
+#stats div{background:var(--panel);padding:6px 6px 5px;text-align:center}
+#stats b{display:block;font:700 21px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stats span{font-size:13px;color:var(--dim)}
+#ctl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px;background:var(--bg)}
+button{font:600 15px/1.1 Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:6px 4px;cursor:pointer}
+button:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.hot{background:var(--green);color:#04210d;border-color:var(--green)}
+button.warn{background:var(--amber);color:#2a1d00;border-color:var(--amber)}
+button.blue{background:var(--blue);color:#001a33;border-color:var(--blue)}
+button:disabled{opacity:.4}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.sheet.show{display:flex}
+.sheet>div{background:var(--panel);width:min(560px,100%);max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));-webkit-user-select:text;user-select:text}
+.sheet h2{font:800 28px/1.05 "Barlow Condensed",sans-serif;margin:0 0 12px}
+.sheet h3{font:700 19px "Barlow Condensed";margin:18px 0 6px;color:var(--dim)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;align-items:center;margin:8px 0}
+.row label{font-size:15px}
+input,select{font:16px Barlow,sans-serif;color:var(--ink);background:#0f1210;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btns button{flex:1 1 120px}
+.note{font-size:14px;color:var(--dim);margin:6px 0}
+#ptList{list-style:none;margin:0;padding:0}
+#ptList li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+#ptList li b{font:700 18px "Barlow Condensed"}
+#ptList li small{display:block;color:var(--dim);font-family:ui-monospace,Menlo,monospace;font-size:12px}
+#ptList li button{min-height:40px;padding:4px 10px}
+progress{width:100%;height:10px;accent-color:var(--green)}
+@media (orientation:landscape) and (max-height:600px){
+ #app{grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:auto minmax(0,1fr) auto}
+ #bar{grid-column:2;grid-row:1}#mapwrap{grid-row:1/4}#stats{grid-column:2;grid-row:2;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}#ctl{grid-column:2;grid-row:3;grid-template-columns:repeat(3,1fr)}
+}
+@media (prefers-reduced-motion:reduce){button:active{transform:none}}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="bar">
+  <div class="lbl"><span id="barLbl">Position</span><span id="barSub"></span></div>
+  <div id="big">--</div>
+  <div id="dirs"></div>
+ </div>
+ <div id="mapwrap">
+  <canvas id="map"></canvas>
+  <div id="msg"></div>
+  <div id="mapbtns">
+   <button id="zin" aria-label="Zoom in">+</button>
+   <button id="zout" aria-label="Zoom out">−</button>
+   <button id="follow" aria-label="Follow my position" class="hot" style="font-size:20px">◎</button>
+   <button id="fit" aria-label="Fit plan and points" style="font-size:13px">FIT</button>
+  </div>
+  <div id="scale"><i id="scaleBar"></i><span id="scaleTxt"></span></div>
+ </div>
+ <div id="stats">
+  <div><b id="stQ">--</b><span>fix</span></div>
+  <div><b id="stAcc">--</b><span>GPS ±</span></div>
+  <div><b id="stPts">0</b><span>points</span></div>
+  <div><b id="stCrs">--</b><span>coords</span></div>
+ </div>
+ <div id="ctl">
+  <button id="bRec" class="hot">Record</button>
+  <button id="bStake">Stake</button>
+  <button id="bPlan">Plan</button>
+  <button id="bPts">Points</button>
+  <button id="bSrc">GPS</button>
+  <button id="bMenu">Setup</button>
+ </div>
+</div>
+
+<div class="sheet" id="shRec"><div>
+ <h2>Record point</h2>
+ <div class="row"><label for="rName">Point name</label><input id="rName"></div>
+ <div class="row"><label for="rCode">Code (PIN, BLDG, FENCE…)</label><input id="rCode" autocapitalize="characters"></div>
+ <div class="row"><label for="rNote">Note</label><input id="rNote"></div>
+ <div id="rProg" style="display:none"><p class="note" id="rProgTxt"></p><progress id="rBar" max="1" value="0"></progress></div>
+ <p class="note" id="rInfo"></p>
+ <div class="btns"><button data-close id="rCancel">Cancel</button><button id="rGo" class="hot">Start averaging</button></div>
+</div></div>
+
+<div class="sheet" id="shPts"><div>
+ <h2>Points</h2>
+ <p class="note" id="ptHdr"></p>
+ <ul id="ptList"></ul>
+ <div class="btns"><button id="ptCsv" class="blue">Export CSV (PNEZD)</button><button id="ptGeo">Export GeoJSON</button></div>
+ <div class="btns"><button id="ptClear" class="warn">Delete all points</button><button class="hot" data-close>Done</button></div>
+</div></div>
+
+<div class="sheet" id="shPlan"><div>
+ <h2>Plan</h2>
+ <p class="note" id="plInfo">No plan loaded.</p>
+ <div class="btns"><button id="plLoad" class="blue">Import DXF…</button><button id="plDemo">Load demo plan</button></div>
+ <input type="file" id="plFile" accept=".dxf,.DXF" style="display:none">
+ <h3>Plan coordinates</h3>
+ <div class="row"><label for="plUnits">Drawing units</label><select id="plUnits"><option value="ft">Feet</option><option value="in">Inches</option><option value="m">Metres</option><option value="usft">US survey feet</option></select></div>
+ <div class="row"><label for="plMode">Plan is drawn in</label><select id="plMode"><option value="local">Local coordinates (align to points)</option><option value="sp">State Plane (this site's zone)</option></select></div>
+ <p class="note">Local plans need two plan points matched to two recorded points (for example two property pins). One point only moves the plan without turning it.</p>
+ <div class="btns"><button id="plAlign" class="warn">Align to points</button><button id="plHere">Move plan to me</button></div>
+ <p class="note" id="plAlignInfo"></p>
+ <div class="btns"><button id="plClear">Remove plan</button><button class="hot" data-close>Done</button></div>
+</div></div>
+
+<div class="sheet" id="shPick"><div>
+ <h2 id="pkT">Match to which recorded point?</h2>
+ <p class="note" id="pkB"></p>
+ <ul id="pkList" style="list-style:none;padding:0;margin:0"></ul>
+ <div class="btns" id="pkBtns"><button data-close id="pkCancel">Cancel</button></div>
+</div></div>
+
+<div class="sheet" id="shMenu"><div>
+ <h2>Setup</h2>
+ <h3>Site</h3>
+ <div class="row"><label for="sName">Site name</label><input id="sName"></div>
+ <div class="row"><label for="sCrs">Coordinate system</label><select id="sCrs"></select></div>
+ <div class="row"><label for="sElev">Site elevation (ft, for grid-to-ground)</label><input id="sElev" type="number" inputmode="decimal"></div>
+ <p class="note" id="sFactor"></p>
+ <h3>Recording and stakeout</h3>
+ <div class="row"><label for="oAvg">Fixes to average per point</label><input id="oAvg" type="number" inputmode="numeric" min="1" max="300"></div>
+ <div class="row"><label for="oPole">Pole height (ft)</label><input id="oPole" type="number" inputmode="decimal" step="0.01"></div>
+ <div class="row"><label for="oTol">On-mark tolerance (in)</label><input id="oTol" type="number" inputmode="decimal" step="0.25"></div>
+ <div class="row"><label for="oFmt">Distances</label><select id="oFmt"><option value="ftin">Feet and inches</option><option value="ft">Decimal feet</option></select></div>
+ <h3>Simulator</h3>
+ <div class="row"><label for="oNoise">Position noise</label><select id="oNoise"><option value="0.01">RTK fix (±0.4 in)</option><option value="0.3">RTK float (±1 ft)</option><option value="3">Phone GPS (±10 ft)</option></select></div>
+ <p class="note">In simulator mode, tap the map to walk there.</p>
+ <h3>Screen</h3>
+ <div class="btns"><button id="bWake">Keep screen on</button><button id="bReset" class="warn">New site (clears everything)</button></div>
+ <p class="note">Browser GPS is the phone's own (about ±10 ft). Safari can't reach the RTK receiver over Bluetooth; that needs the iOS app. This prototype is for trying the workflow.</p>
+ <div class="btns"><button class="hot" data-close>Done</button></div>
+</div></div>
+
+<div class="sheet" id="shConfirm"><div>
+ <h2 id="cfT">Sure?</h2><p class="note" id="cfB"></p>
+ <div class="btns"><button data-close>Cancel</button><button id="cfOk" class="warn">Yes</button></div>
+</div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const FT=0.3048,USFT=1200/3937,IN_FT=1/12;
+const store={get(k,d){try{const v=localStorage.getItem('rtkl.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('rtkl.'+k,JSON.stringify(v))}catch(e){msg('Storage full: '+e.message)}}};
+const rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
+
+// ================= Projection: Lambert conformal conic (2SP) on GRS80 =================
+// Same math as gnss-kit's Projection module (Snyder PP 1395). Output in feet.
+const GRS80={a:6378137,f:1/298.257222101};GRS80.e2=GRS80.f*(2-GRS80.f);GRS80.e=Math.sqrt(GRS80.e2);
+function makeLCC(p1,p2,lat0,lon0,feFt,fnFt){
+ const e=GRS80.e,a=GRS80.a;
+ const m=p=>Math.cos(p)/Math.sqrt(1-GRS80.e2*Math.sin(p)**2);
+ const t=p=>{const s=e*Math.sin(p);return Math.tan(Math.PI/4-p/2)/Math.pow((1-s)/(1+s),e/2)};
+ const P1=rad(p1),P2=rad(p2),P0=rad(lat0);
+ const n=(Math.log(m(P1))-Math.log(m(P2)))/(Math.log(t(P1))-Math.log(t(P2)));
+ const aF=a*m(P1)/(n*Math.pow(t(P1),n)),rho0=aF*Math.pow(t(P0),n);
+ const fe=feFt*FT,fn=fnFt*FT;
+ return{
+  fwd(lat,lon){const rho=aF*Math.pow(t(rad(lat)),n),th=n*rad(lon-lon0);return{x:(fe+rho*Math.sin(th))/FT,y:(fn+rho0-rho*Math.cos(th))/FT}},
+  inv(xFt,yFt){const x=xFt*FT-fe,y=rho0-(yFt*FT-fn),rho=Math.sign(n)*Math.hypot(x,y),th=Math.atan2(Math.sign(n)*x,Math.sign(n)*y),tt=Math.pow(rho/aF,1/n);
+   let phi=Math.PI/2-2*Math.atan(tt);for(let i=0;i<15;i++){const s=e*Math.sin(phi);const nx=Math.PI/2-2*Math.atan(tt*Math.pow((1-s)/(1+s),e/2));if(Math.abs(nx-phi)<1e-14){phi=nx;break}phi=nx}
+   return{lat:deg(phi),lon:lon0+deg(th/n)}},
+  k(lat){const p=rad(lat);return aF*Math.pow(t(p),n)*n/(a*m(p))}
+ };
+}
+const CRS={
+ 'or-n':{name:'Oregon North (ft)',short:'OR N ft',epsg:6559,p:makeLCC(46,44+20/60,43+40/60,-120.5,8202099.738,0)},
+ 'or-s':{name:'Oregon South (ft)',short:'OR S ft',epsg:6561,p:makeLCC(44,42+20/60,41+40/60,-120.5,4921259.843,0)},
+ 'or-l':{name:'Oregon Lambert (ft)',short:'OR LCC ft',epsg:6557,p:makeLCC(43,45.5,41.75,-120.5,1312335.958,0)},
+};
+function meanRadius(lat){const s=Math.sin(rad(lat)),w=1-GRS80.e2*s*s;return GRS80.a*Math.sqrt(1-GRS80.e2)/w}
+
+// ================= State =================
+let opt=Object.assign({avg:10,pole:6.56,tol:1,fmt:'ftin',noise:0.01,zoom:8,src:'sim'},store.get('opt',{}));
+let site=store.get('site',null)||{name:'My property',crs:null,elevFt:null,origin:null,points:[],next:1};
+let plan=store.get('plan',null); // {name,units,mode,ents:[...],xf:{tx,ty,c,s,cx,cy}}
+const saveOpt=()=>store.set('opt',opt),saveSite=()=>store.set('site',site),savePlan=()=>store.set('plan',plan);
+const crs=()=>CRS[site.crs||'or-n'];
+
+// Ground frame: State Plane feet around the site origin, scaled by the combined
+// factor so distances match a tape on site. G = O + (SP - O) / K.
+let K=1;
+function computeK(){
+ if(!site.origin){K=1;return}
+ const ll=crs().p.inv(site.origin.x,site.origin.y);
+ const h=((site.elevFt??0)*FT)-21; // ellipsoid ≈ orthometric − 21 m in Oregon (geoid)
+ const R=meanRadius(ll.lat);K=crs().p.k(ll.lat)*R/(R+h);
+}
+const spToG=p=>site.origin?{x:site.origin.x+(p.x-site.origin.x)/K,y:site.origin.y+(p.y-site.origin.y)/K}:{x:p.x,y:p.y};
+const gToSp=g=>site.origin?{x:site.origin.x+(g.x-site.origin.x)*K,y:site.origin.y+(g.y-site.origin.y)*K}:{x:g.x,y:g.y};
+function geoToG(lat,lon){
+ if(!site.crs){site.crs=lat>=44?'or-n':'or-s';saveSite()}
+ const sp=crs().p.fwd(lat,lon);
+ if(!site.origin){site.origin={x:+sp.x.toFixed(3),y:+sp.y.toFixed(3)};saveSite();computeK();}
+ return spToG(sp);
+}
+function gToGeo(g){const sp=gToSp(g);return crs().p.inv(sp.x,sp.y)}
+computeK();
+
+// ================= Plan transform =================
+function unitFt(u){return u==='in'?1/12:u==='m'?1/FT:u==='usft'?USFT/FT:1}
+// plan (drawing units) -> ground feet
+function planToG(x,y){
+ if(!plan)return{x,y};
+ const u=unitFt(plan.units);x*=u;y*=u;
+ if(plan.mode==='sp')return spToG({x,y});
+ const f=plan.xf||{tx:0,ty:0,c:1,s:0};
+ return{x:f.tx+f.c*x-f.s*y,y:f.ty+f.s*x+f.c*y};
+}
+
+// ================= Formatting =================
+const FR=['','⅛','¼','⅜','½','⅝','¾','⅞'];
+function fmtLen(ft,forceFtIn){
+ if(ft==null||isNaN(ft))return'--';
+ const neg=ft<0;ft=Math.abs(ft);
+ if(opt.fmt==='ft'&&!forceFtIn)return(neg?'-':'')+ft.toFixed(2)+' ft';
+ let e=Math.round(ft*96);let f=Math.floor(e/96);e-=f*96;let i=Math.floor(e/8),fr=e%8;
+ return(neg?'-':'')+(f?f+"' ":'')+i+(fr?FR[fr]:'')+'"';
+}
+const fmtAcc=ft=>ft==null?'--':ft<1?(ft*12).toFixed(1)+' in':ft.toFixed(1)+' ft';
+
+// ================= Position =================
+const me={g:null,acc:null,ll:null,alt:null,t:0,q:'--'};
+let rec=null; // averaging state {fixes:[],need}
+function onFix(f){
+ me.ll={lat:f.lat,lon:f.lon};me.g=geoToG(f.lat,f.lon);me.acc=f.acc!=null?f.acc/FT:null;me.alt=f.alt;me.t=Date.now();me.q=f.q;
+ if(site.elevFt==null&&f.alt!=null){site.elevFt=Math.round(f.alt/FT-opt.pole);saveSite();computeK()}
+ if(rec){rec.fixes.push({g:me.g,ll:me.ll,alt:f.alt,acc:me.acc});updateRec();if(rec.fixes.length>=rec.need)finishRec()}
+ if(follow&&me.g){view.cx=me.g.x;view.cy=me.g.y}
+ renderBar();renderStats();
+}
+
+// --- phone GPS ---
+let watchId=null;
+function startGPS(){
+ if(!('geolocation' in navigator)){msg('This browser has no location. Use the simulator.');return}
+ msg('Waiting for GPS…');
+ watchId=navigator.geolocation.watchPosition(p=>{msg('');const c=p.coords;onFix({lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,q:'GPS'})},
+  e=>msg(e.code===1?'Location is blocked. Allow it for this site in Settings › Safari › Location, or use the simulator.':'GPS error: '+e.message),
+  {enableHighAccuracy:true,maximumAge:0,timeout:30000});
+}
+function stopGPS(){if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null}
+
+// --- simulator: a person walking with a pole; tap the map to walk there ---
+const SIM_START={lat:44.9405,lon:-123.0352}; // a lot near Salem
+const sim={g:null,dest:null,timer:null};
+function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function startSim(){
+ if(!sim.g){
+  const g=me.g||geoToG(SIM_START.lat,SIM_START.lon);sim.g={x:g.x,y:g.y};
+ }
+ sim.timer=setInterval(()=>{
+  if(sim.dest){const dx=sim.dest.x-sim.g.x,dy=sim.dest.y-sim.g.y,d=Math.hypot(dx,dy),step=3.3*0.1;
+   if(d<=step){sim.g={...sim.dest};sim.dest=null}else{sim.g.x+=dx/d*step;sim.g.y+=dy/d*step}}
+  const nM=opt.noise/FT; // noise given in metres → ft
+  const g={x:sim.g.x+gauss()*nM*0.5,y:sim.g.y+gauss()*nM*0.5};
+  const ll=gToGeo(g);
+  onFix({lat:ll.lat,lon:ll.lon,acc:opt.noise,alt:(site.elevFt??150)*FT+opt.pole*FT,q:opt.noise<0.05?'Sim RTK':opt.noise<1?'Sim float':'Sim GPS'});
+ },100);
+}
+function stopSim(){clearInterval(sim.timer);sim.timer=null}
+function setSource(s){
+ stopGPS();stopSim();opt.src=s;saveOpt();
+ $('bSrc').textContent=s==='sim'?'Sim':'GPS';
+ s==='sim'?startSim():startGPS();
+}
+
+// ================= Recording =================
+function openRec(){
+ $('rName').value=String(site.next);$('rCode').value=$('rCode').value||'';$('rNote').value='';
+ $('rProg').style.display='none';$('rGo').disabled=false;
+ $('rInfo').textContent=`Averages ${opt.avg} fixes. Pole height ${fmtLen(opt.pole,true)} is taken off the elevation.`;
+ show('shRec');
+}
+function startRec(){
+ if(!me.g){$('rInfo').textContent='No position yet.';return}
+ rec={fixes:[],need:Math.max(1,opt.avg|0),name:$('rName').value.trim()||String(site.next),code:$('rCode').value.trim().toUpperCase(),note:$('rNote').value.trim()};
+ $('rProg').style.display='block';$('rGo').disabled=true;updateRec();
+}
+function updateRec(){$('rBar').value=rec.fixes.length/rec.need;$('rProgTxt').textContent=`Averaging ${rec.fixes.length} of ${rec.need}… hold the pole still and plumb.`}
+function finishRec(){
+ const F=rec.fixes,n=F.length;
+ const gx=F.reduce((s,f)=>s+f.g.x,0)/n,gy=F.reduce((s,f)=>s+f.g.y,0)/n;
+ const spread=Math.sqrt(F.reduce((s,f)=>s+(f.g.x-gx)**2+(f.g.y-gy)**2,0)/n);
+ const alts=F.filter(f=>f.alt!=null);const alt=alts.length?alts.reduce((s,f)=>s+f.alt,0)/alts.length/FT-opt.pole:null;
+ const ll=gToGeo({x:gx,y:gy}),sp=gToSp({x:gx,y:gy});
+ const p={id:Date.now().toString(36),name:rec.name,code:rec.code,note:rec.note,lat:+ll.lat.toFixed(9),lon:+ll.lon.toFixed(9),n:+sp.y.toFixed(3),e:+sp.x.toFixed(3),z:alt==null?null:+alt.toFixed(3),spread:+spread.toFixed(3),fixes:n,acc:F[n-1].acc,t:new Date().toISOString(),q:me.q};
+ site.points.push(p);
+ const num=parseInt(rec.name,10);if(!isNaN(num)&&num>=site.next)site.next=num+1;else if(rec.name===String(site.next))site.next++;
+ saveSite();rec=null;hide('shRec');
+ msg(`Point ${p.name} saved: ${n} fixes, spread ±${fmtAcc(spread)}.`,4000);renderStats();
+}
+const ptG=p=>spToG({x:p.e,y:p.n});
+
+// ================= Stakeout =================
+let target=null; // {g,label}
+let pickMode=null; // 'stake' | 'align1' | 'align2'
+function stakeTargets(){
+ const out=[];
+ if(plan)for(const v of planVerts())out.push({g:v.g,label:v.label,kind:'plan'});
+ for(const p of site.points)out.push({g:ptG(p),label:'Pt '+p.name,kind:'pt',pt:p});
+ return out;
+}
+let vertCache=null;
+function planVerts(){
+ if(vertCache)return vertCache;
+ const seen=new Map(),out=[];
+ const addV=(x,y,lab)=>{const k=x.toFixed(3)+','+y.toFixed(3);if(seen.has(k))return;seen.set(k,1);out.push({px:x,py:y,g:planToG(x,y),label:lab})};
+ for(const e of plan.ents){
+  if(e.t==='L'){addV(e.p[0],e.p[1],e.layer);addV(e.p[2],e.p[3],e.layer)}
+  else if(e.t==='P'){for(let i=0;i<e.p.length;i+=2)addV(e.p[i],e.p[i+1],e.layer)}
+  else if(e.t==='C'||e.t==='A'||e.t==='X')addV(e.p[0],e.p[1],e.layer);
+ }
+ out.forEach((v,i)=>v.label='Plan '+(i+1)+(v.label&&v.label!=='0'?' · '+v.label:''));
+ return vertCache=out;
+}
+function nearestTarget(g,maxPx,list){
+ let best=null,bd=Infinity;
+ for(const t of list){const d=Math.hypot(t.g.x-g.x,t.g.y-g.y);if(d<bd){bd=d;best=t}}
+ return best&&bd*view.s<=maxPx?best:null;
+}
+function renderBar(){
+ const big=$('big'),dirs=$('dirs');
+ if(target&&me.g){
+  const dx=target.g.x-me.g.x,dy=target.g.y-me.g.y,d=Math.hypot(dx,dy);
+  $('barLbl').textContent='To '+target.label;$('barSub').textContent='±'+fmtAcc(me.acc);
+  big.textContent=fmtLen(d);
+  big.className=d<=opt.tol/12?'on':d<=1?'near':'';
+  if(d<=opt.tol/12){dirs.innerHTML='<span><b>ON MARK</b></span>'}
+  else dirs.innerHTML=`<span><b>${dy>=0?'N':'S'}</b> ${fmtLen(Math.abs(dy))}</span><span><b>${dx>=0?'E':'W'}</b> ${fmtLen(Math.abs(dx))}</span>`;
+ }else if(me.g){
+  const sp=gToSp(me.g);
+  $('barLbl').textContent=crs().name;$('barSub').textContent=pickMode?'':'Tap Stake to pick a target';
+  big.className='';big.textContent='N '+sp.y.toFixed(2);dirs.innerHTML=`<span>E ${sp.x.toFixed(2)}</span>`;
+ }else{$('barLbl').textContent='Position';$('barSub').textContent='';big.className='';big.textContent='--';dirs.innerHTML='Waiting for a fix'}
+}
+function renderStats(){
+ $('stQ').textContent=me.q;$('stAcc').textContent=fmtAcc(me.acc);$('stPts').textContent=site.points.length;$('stCrs').textContent=site.crs?crs().short:'--';
+ $('bStake').textContent=target?'Stop stake':'Stake';$('bStake').className=target?'warn':'';
+}
+
+// ================= Map =================
+const cv=$('map'),ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(2,window.devicePixelRatio||1);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*DPR;cv.height=H*DPR}
+new ResizeObserver(resize).observe(cv);
+let view={cx:0,cy:0,s:opt.zoom}; // s = px per ft, north up
+let follow=true;
+const toPx=g=>({x:W/2+(g.x-view.cx)*view.s,y:H/2-(g.y-view.cy)*view.s});
+const toG=(px,py)=>({x:view.cx+(px-W/2)/view.s,y:view.cy-(py-H/2)/view.s});
+function draw(){
+ requestAnimationFrame(draw);
+ if(!W)return;
+ ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+ // grid every 10/50/100 ft
+ const step=[1,5,10,50,100,500,1000].find(s=>s*view.s>=40)||1000;
+ ctx.strokeStyle='#1f2622';ctx.lineWidth=1;ctx.beginPath();
+ const g0=toG(0,H),g1=toG(W,0);
+ for(let x=Math.floor(g0.x/step)*step;x<=g1.x;x+=step){const p=toPx({x,y:0});ctx.moveTo(p.x,0);ctx.lineTo(p.x,H)}
+ for(let y=Math.floor(g0.y/step)*step;y<=g1.y;y+=step){const p=toPx({x:0,y});ctx.moveTo(0,p.y);ctx.lineTo(W,p.y)}
+ ctx.stroke();
+ // scale bar
+ $('scaleBar').style.width=(step*view.s)+'px';$('scaleTxt').textContent=step+' ft';
+ // plan
+ if(plan){
+  ctx.strokeStyle='#cfd8d0';ctx.lineWidth=1.5;ctx.beginPath();
+  for(const e of plan.ents){
+   if(e.t==='L'){const a=toPx(planToG(e.p[0],e.p[1])),b=toPx(planToG(e.p[2],e.p[3]));ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}
+   else if(e.t==='P'){for(let i=0;i<e.p.length;i+=2){const a=toPx(planToG(e.p[i],e.p[i+1]));i?ctx.lineTo(a.x,a.y):ctx.moveTo(a.x,a.y)}if(e.closed){const a=toPx(planToG(e.p[0],e.p[1]));ctx.lineTo(a.x,a.y)}}
+   else if(e.t==='C'||e.t==='A'){const c=planToG(e.p[0],e.p[1]),r=e.p[2]*unitFt(plan.units)*view.s,a=toPx(c);
+    const rot=plan.mode==='sp'?0:Math.atan2((plan.xf||{s:0}).s,(plan.xf||{c:1}).c);
+    const s0=e.t==='A'?rad(e.p[3])+rot:0,s1=e.t==='A'?rad(e.p[4])+rot:2*Math.PI;
+    ctx.moveTo(a.x+r*Math.cos(-s0),a.y+r*Math.sin(-s0));ctx.arc(a.x,a.y,r,-s0,-s1,true)}
+  }
+  ctx.stroke();
+  if(view.s>1.5||target||pickMode){ctx.fillStyle='#cfd8d0';for(const v of planVerts()){const a=toPx(v.g);ctx.fillRect(a.x-2,a.y-2,4,4)}}
+  ctx.fillStyle='#9aa69c';ctx.font='12px Barlow';
+  for(const e of plan.ents)if(e.t==='T'&&view.s>3){const a=toPx(planToG(e.p[0],e.p[1]));ctx.fillText(e.text,a.x+3,a.y-3)}
+ }
+ // recorded points
+ ctx.font='600 13px Barlow';
+ for(const p of site.points){const a=toPx(ptG(p));ctx.fillStyle=p.code==='STAKE'?'#3aa0ff':'#ffb000';ctx.beginPath();ctx.moveTo(a.x,a.y-6);ctx.lineTo(a.x+5,a.y+4);ctx.lineTo(a.x-5,a.y+4);ctx.closePath();ctx.fill();ctx.fillText(p.name,a.x+7,a.y-4)}
+ // target
+ if(target){const a=toPx(target.g);ctx.strokeStyle='#3ddc68';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,10,0,7);ctx.moveTo(a.x-16,a.y);ctx.lineTo(a.x+16,a.y);ctx.moveTo(a.x,a.y-16);ctx.lineTo(a.x,a.y+16);ctx.stroke();
+  const tol=opt.tol/12*view.s;if(tol>2){ctx.beginPath();ctx.arc(a.x,a.y,tol,0,7);ctx.stroke()}
+  if(me.g){const b=toPx(me.g);ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(a.x,a.y);ctx.stroke();ctx.setLineDash([])}}
+ // sim destination
+ if(sim.dest&&opt.src==='sim'){const a=toPx(sim.dest);ctx.strokeStyle='#3aa0ff';ctx.lineWidth=1;ctx.beginPath();ctx.arc(a.x,a.y,6,0,7);ctx.stroke()}
+ // me
+ if(me.g){const a=toPx(me.g);
+  if(me.acc){ctx.fillStyle='rgba(58,160,255,.15)';ctx.beginPath();ctx.arc(a.x,a.y,Math.max(8,me.acc*view.s),0,7);ctx.fill()}
+  ctx.fillStyle='#3aa0ff';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,7,0,7);ctx.fill();ctx.stroke()}
+ // north arrow
+ ctx.fillStyle='#9aa69c';ctx.font='700 14px Barlow Condensed';ctx.fillText('N ↑',12,22);
+}
+requestAnimationFrame(draw);
+
+// pan / pinch / tap
+const ptrs=new Map();let pinch0=null,moved=false,down=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});moved=false;down={x:e.offsetX,y:e.offsetY};
+ if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0={d:Math.hypot(a.x-b.x,a.y-b.y),s:view.s}}});
+cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;
+ const dx=e.offsetX-p.x,dy=e.offsetY-p.y;p.x=e.offsetX;p.y=e.offsetY;
+ if(down&&Math.hypot(e.offsetX-down.x,e.offsetY-down.y)>8)moved=true;
+ if(ptrs.size===2&&pinch0){const [a,b]=[...ptrs.values()];view.s=Math.min(200,Math.max(0.05,pinch0.s*Math.hypot(a.x-b.x,a.y-b.y)/pinch0.d))}
+ else if(ptrs.size===1&&moved){view.cx-=dx/view.s;view.cy+=dy/view.s;setFollow(false)}});
+const up=e=>{const was=ptrs.has(e.pointerId);ptrs.delete(e.pointerId);if(ptrs.size<2)pinch0=null;
+ if(was&&!moved&&ptrs.size===0&&e.type==='pointerup')tap(e.offsetX,e.offsetY);opt.zoom=view.s;saveOpt()};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();view.s=Math.min(200,Math.max(0.05,view.s*(e.deltaY<0?1.2:1/1.2)))},{passive:false});
+function tap(px,py){
+ const g=toG(px,py);
+ if(pickMode==='stake'){const t=nearestTarget(g,40,stakeTargets());if(t){setTarget(t);pickMode=null;msg('')}else msg('No plan point or recorded point there. Tap closer to one.',2500);return}
+ if(pickMode==='align1'||pickMode==='align2'){const v=nearestTarget(g,40,planVerts());if(!v){msg('Tap a plan corner (small square).',2500);return}alignPick(v);return}
+ if(opt.src==='sim'){sim.dest=g}
+}
+function setFollow(f){follow=f;$('follow').className=f?'hot':'';if(f&&me.g){view.cx=me.g.x;view.cy=me.g.y}}
+$('follow').onclick=()=>setFollow(!follow);
+$('zin').onclick=()=>view.s=Math.min(200,view.s*1.5);
+$('zout').onclick=()=>view.s=Math.max(0.05,view.s/1.5);
+$('fit').onclick=fitAll;
+function fitAll(){
+ const P=[];if(plan)for(const v of planVerts())P.push(v.g);for(const p of site.points)P.push(ptG(p));if(me.g)P.push(me.g);
+ if(!P.length)return;const xs=P.map(p=>p.x),ys=P.map(p=>p.y);
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ view.cx=(x0+x1)/2;view.cy=(y0+y1)/2;view.s=Math.min(200,Math.max(0.05,Math.min((W-60)/Math.max(x1-x0,10),(H-60)/Math.max(y1-y0,10))));setFollow(false);
+}
+function setTarget(t){target=t;renderBar();renderStats();if(t&&me.g)fitTo([t.g,me.g])}
+function fitTo(P){const xs=P.map(p=>p.x),ys=P.map(p=>p.y);view.cx=(Math.min(...xs)+Math.max(...xs))/2;view.cy=(Math.min(...ys)+Math.max(...ys))/2;
+ view.s=Math.min(60,Math.max(0.5,Math.min((W-80)/Math.max(Math.max(...xs)-Math.min(...xs),5),(H-80)/Math.max(Math.max(...ys)-Math.min(...ys),5))));setFollow(false)}
+
+// ================= DXF =================
+function parseDXF(text){
+ const L=text.split(/\r?\n/);const pairs=[];
+ for(let i=0;i+1<L.length;i+=2)pairs.push([parseInt(L[i].trim(),10),L[i+1].trim()]);
+ let units=null,ents=[],section=null,i=0;
+ const num=v=>parseFloat(v);
+ while(i<pairs.length){
+  const [c,v]=pairs[i];
+  if(c===0&&v==='SECTION'){section=pairs[i+1]&&pairs[i+1][1];i+=2;continue}
+  if(c===0&&v==='ENDSEC'){section=null;i++;continue}
+  if(section==='HEADER'&&c===9&&v==='$INSUNITS'){units=parseInt(pairs[i+1][1],10);i+=2;continue}
+  if(section==='ENTITIES'&&c===0){
+   const type=v;const g=[];i++;
+   while(i<pairs.length&&pairs[i][0]!==0){g.push(pairs[i]);i++}
+   const get=(code)=>{const f=g.find(p=>p[0]===code);return f?f[1]:null};
+   const layer=get(8)||'0';
+   if(type==='LINE')ents.push({t:'L',layer,p:[num(get(10)),num(get(20)),num(get(11)),num(get(21))]});
+   else if(type==='LWPOLYLINE'){const p=[];for(const [cc,vv] of g){if(cc===10)p.push(num(vv));if(cc===20)p.push(num(vv))}const fl=parseInt(get(70)||'0',10);if(p.length>=4)ents.push({t:'P',layer,p,closed:!!(fl&1)})}
+   else if(type==='POLYLINE'){const fl=parseInt(get(70)||'0',10),p=[];
+    while(i<pairs.length&&!(pairs[i][0]===0&&pairs[i][1]==='SEQEND')){
+     if(pairs[i][0]===0&&pairs[i][1]==='VERTEX'){i++;let x=null,y=null;while(i<pairs.length&&pairs[i][0]!==0){if(pairs[i][0]===10)x=num(pairs[i][1]);if(pairs[i][0]===20)y=num(pairs[i][1]);i++}if(x!=null&&y!=null)p.push(x,y)}else i++}
+    if(p.length>=4)ents.push({t:'P',layer,p,closed:!!(fl&1)})}
+   else if(type==='POINT'||type==='INSERT')ents.push({t:'X',layer,p:[num(get(10)),num(get(20))]});
+   else if(type==='CIRCLE')ents.push({t:'C',layer,p:[num(get(10)),num(get(20)),num(get(40))]});
+   else if(type==='ARC')ents.push({t:'A',layer,p:[num(get(10)),num(get(20)),num(get(40)),num(get(50)),num(get(51))]});
+   else if(type==='TEXT'||type==='MTEXT'){const tx=(get(1)||'').replace(/\\P/g,' ').replace(/\{|\}|\\[A-Za-z][^;]*;/g,'');if(tx)ents.push({t:'T',layer,p:[num(get(10)),num(get(20))],text:tx.slice(0,40)})}
+   continue;
+  }
+  i++;
+ }
+ ents=ents.filter(e=>e.p.every(n=>isFinite(n)));
+ const u=units===1?'in':units===2?'ft':units===6?'m':units===21?'usft':null;
+ return{ents,units:u};
+}
+function loadPlan(name,text){
+ const r=parseDXF(text);
+ if(!r.ents.length){msg('No drawable lines found. Save the DXF as ASCII (not binary), R2000 or later.',5000);return}
+ plan={name,units:r.units||'ft',mode:'local',ents:r.ents,xf:null,unitsFromFile:!!r.units};
+ // State Plane plans have huge coordinates; guess the mode from size.
+ const xs=[],ys=[];for(const e of r.ents){xs.push(e.p[0]);ys.push(e.p[1])}
+ const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
+ if(site.origin&&Math.abs(mx*unitFt(plan.units)-site.origin.x)<20000&&Math.abs(my*unitFt(plan.units)-site.origin.y)<20000)plan.mode='sp';
+ vertCache=null;if(plan.mode==='local')planHere();
+ savePlan();renderPlanSheet();fitAll();
+}
+function planCentroid(){const xs=[],ys=[];for(const e of plan.ents){xs.push(e.p[0]);ys.push(e.p[1])}return{x:xs.reduce((a,b)=>a+b,0)/xs.length,y:ys.reduce((a,b)=>a+b,0)/ys.length}}
+function planHere(){
+ if(!plan)return;const c=planCentroid(),u=unitFt(plan.units),at=me.g||(site.origin?{...site.origin}:{x:0,y:0});
+ plan.mode='local';plan.xf={tx:at.x-c.x*u,ty:at.y-c.y*u,c:1,s:0,aligned:0};vertCache=null;savePlan();renderPlanSheet();
+}
+// --- alignment: plan vertex ↔ recorded point ---
+let alignPairs=[];
+function startAlign(){
+ if(!plan){msg('Load a plan first.',2500);return}
+ if(site.points.length<1){msg('Record at least one point first (two for rotation), e.g. on two property pins.',4000);return}
+ alignPairs=[];pickMode='align1';hide('shPlan');msg('Tap the first plan corner that matches a recorded point.');
+}
+function alignPick(v){
+ hide('shPlan');
+ $('pkT').textContent='Plan corner matches which recorded point?';$('pkB').textContent=v.label;
+ const ul=$('pkList');ul.innerHTML='';
+ for(const p of site.points){const li=document.createElement('li');const b=document.createElement('button');b.style.width='100%';b.style.marginTop='6px';
+  b.textContent=`Point ${p.name}${p.code?' · '+p.code:''}`;b.onclick=()=>{alignPairs.push({v,p});hide('shPick');afterPair()};li.appendChild(b);ul.appendChild(li)}
+ show('shPick');
+}
+function afterPair(){
+ if(alignPairs.length===1){
+  applyAlign();
+  if(site.points.length>=2){pickMode='align2';msg('Moved. Now tap a second plan corner to set the rotation (or tap Plan › Align again to start over).')}
+  else{pickMode=null;msg('Moved the plan onto the point. Record a second point to fix the rotation.',4000)}
+ }else{pickMode=null;applyAlign();msg('',0)}
+}
+function applyAlign(){
+ const u=unitFt(plan.units);const A=alignPairs[0],P1={x:A.v.px*u,y:A.v.py*u},G1=ptG(A.p);
+ let c=plan.xf?plan.xf.c:1,s=plan.xf?plan.xf.s:0,info='';
+ if(alignPairs.length>=2){
+  const B=alignPairs[1],P2={x:B.v.px*u,y:B.v.py*u},G2=ptG(B.p);
+  const ap=Math.atan2(P2.y-P1.y,P2.x-P1.x),ag=Math.atan2(G2.y-G1.y,G2.x-G1.x),th=ag-ap;c=Math.cos(th);s=Math.sin(th);
+  const dPlan=Math.hypot(P2.x-P1.x,P2.y-P1.y),dGround=Math.hypot(G2.x-G1.x,G2.y-G1.y);
+  info=`Plan distance ${fmtLen(dPlan,true)}, measured ${fmtLen(dGround,true)}: difference ${fmtLen(dGround-dPlan,true)}. Rotation ${deg(th).toFixed(3)}°.`+(Math.abs(dGround-dPlan)>0.25?' Check that the right points were matched and the drawing units are right.':'');
+ }else info='Aligned on one point (no rotation).';
+ plan.mode='local';plan.xf={tx:G1.x-(c*P1.x-s*P1.y),ty:G1.y-(s*P1.x+c*P1.y),c,s,aligned:alignPairs.length,info};
+ vertCache=null;savePlan();renderPlanSheet();
+ if(alignPairs.length>=2)msg(info,8000);
+}
+function renderPlanSheet(){
+ $('plInfo').textContent=plan?`${plan.name}: ${plan.ents.length} entities, ${planVerts().length} corners to stake.`+(plan.unitsFromFile?'':' Units not set in the file; check below.'):'No plan loaded.';
+ $('plUnits').value=plan?plan.units:'ft';$('plMode').value=plan?plan.mode:'local';
+ $('plAlignInfo').textContent=plan&&plan.mode==='local'?(plan.xf&&plan.xf.aligned?plan.xf.info:'Not aligned yet: the plan is just placed near you.'):plan?'Using State Plane coordinates directly; no alignment needed.':'';
+ ['plUnits','plMode','plAlign','plHere','plClear'].forEach(id=>$(id).disabled=!plan);
+}
+$('plLoad').onclick=()=>$('plFile').click();
+$('plFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{loadPlan(f.name,String(r.result));};r.readAsText(f);e.target.value=''};
+$('plUnits').onchange=e=>{plan.units=e.target.value;vertCache=null;if(plan.mode==='local'&&!(plan.xf&&plan.xf.aligned))planHere();savePlan();renderPlanSheet()};
+$('plMode').onchange=e=>{plan.mode=e.target.value;if(plan.mode==='local'&&!plan.xf)planHere();vertCache=null;savePlan();renderPlanSheet();fitAll()};
+$('plAlign').onclick=startAlign;
+$('plHere').onclick=()=>{planHere();fitAll()};
+$('plClear').onclick=()=>confirmBox('Remove plan?','The recorded points stay.',()=>{plan=null;vertCache=null;target=null;savePlan();renderPlanSheet();renderBar();renderStats()});
+$('plDemo').onclick=()=>{
+ // A 40 x 60 ft house footprint with a garage bump-out, two property pins, and a 4 ft circle (tree), in local feet.
+ const d=['0','SECTION','2','HEADER','9','$INSUNITS','70','2','0','ENDSEC','0','SECTION','2','ENTITIES',
+  '0','LWPOLYLINE','8','HOUSE','90','6','70','1','10','100','20','100','10','160','20','100','10','160','20','140','10','124','20','140','10','124','20','124','10','100','20','124',
+  '0','LWPOLYLINE','8','GARAGE','90','4','70','1','10','100','20','124','10','124','20','124','10','124','20','148','10','100','20','148',
+  '0','LINE','8','DRIVE','10','112','20','148','11','112','20','200',
+  '0','POINT','8','PINS','10','60','20','60','0','POINT','8','PINS','10','220','20','60',
+  '0','LINE','8','PROPERTY','10','60','20','60','11','220','20','60',
+  '0','CIRCLE','8','TREE','10','190','20','170','40','4',
+  '0','TEXT','8','LABELS','10','118','20','118','1','HOUSE',
+  '0','ENDSEC','0','EOF'].join('\n');
+ loadPlan('Demo house plan',d);
+ msg('Demo plan loaded near you. Record points on two pins (Plan › Align) or just pick Stake and walk to a corner.',6000);
+};
+
+// ================= Points sheet & export =================
+function renderPts(){
+ $('ptHdr').textContent=`${site.name} · ${crs().name} (EPSG:${crs().epsg}) · NAD83(2011)`+(K!==1?` · grid/ground ${((K-1)*1e6).toFixed(0)} ppm`:'');
+ const ul=$('ptList');ul.innerHTML='';
+ if(!site.points.length){ul.innerHTML='<li><span class="note">No points yet.</span></li>';return}
+ for(const p of site.points.slice().reverse()){
+  const li=document.createElement('li');
+  li.innerHTML=`<div><b></b><small></small></div>`;
+  li.querySelector('b').textContent=p.name+(p.code?' · '+p.code:'');
+  li.querySelector('small').textContent=`N ${p.n.toFixed(3)}  E ${p.e.toFixed(3)}${p.z!=null?'  Z '+p.z.toFixed(2):''}  ±${fmtAcc(p.spread)} ${p.note||''}`;
+  const s=document.createElement('button');s.textContent='Stake';s.onclick=()=>{hide('shPts');setTarget({g:ptG(p),label:'Pt '+p.name,kind:'pt',pt:p})};
+  const x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label','Delete point '+p.name);x.onclick=()=>confirmBox('Delete point '+p.name+'?','',()=>{site.points=site.points.filter(q=>q.id!==p.id);saveSite();renderPts();renderStats();show('shPts')});
+  li.append(s,x);ul.appendChild(li);
+ }
+}
+function download(name,text,type){
+ const blob=new Blob([text],{type});const file=new File([blob],name,{type});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:name}).catch(()=>{});return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+const csvq=s=>/[",]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+$('ptCsv').onclick=()=>{
+ const lines=site.points.map(p=>[csvq(p.name),p.n.toFixed(3),p.e.toFixed(3),p.z!=null?p.z.toFixed(3):'',csvq([p.code,p.note].filter(Boolean).join(' '))].join(','));
+ download(site.name.replace(/[^\w -]/g,'')+'.csv',lines.join('\n')+'\n','text/csv');
+};
+$('ptGeo').onclick=()=>{
+ const fc={type:'FeatureCollection',name:site.name,features:site.points.map(p=>({type:'Feature',properties:{name:p.name,code:p.code,note:p.note,northing_ft:p.n,easting_ft:p.e,crs:'EPSG:'+crs().epsg,spread_ft:p.spread,fixes:p.fixes,recorded:p.t},geometry:{type:'Point',coordinates:p.z!=null?[p.lon,p.lat,+(p.z*FT).toFixed(3)]:[p.lon,p.lat]}}))};
+ download(site.name.replace(/[^\w -]/g,'')+'.geojson',JSON.stringify(fc,null,1),'application/geo+json');
+};
+$('ptClear').onclick=()=>confirmBox('Delete all points?','This cannot be undone. Export first if you need them.',()=>{site.points=[];site.next=1;saveSite();renderPts();renderStats()});
+
+// ================= Setup =================
+function renderMenu(){
+ $('sName').value=site.name;
+ $('sCrs').innerHTML=Object.entries(CRS).map(([k,c])=>`<option value="${k}">${c.name} · EPSG:${c.epsg}</option>`).join('');$('sCrs').value=site.crs||'or-n';
+ $('sElev').value=site.elevFt??'';
+ $('sFactor').textContent=site.origin?`Combined factor ${K.toFixed(8)}: State Plane distances here are ${Math.abs((K-1)*1e6).toFixed(0)} ppm ${K>1?'longer':'shorter'} than on the ground (${fmtLen(Math.abs(K-1)*1000,true)} per 1000 ft). Stakeout uses ground distances; exports use State Plane.`:'Set when the first position arrives.';
+ $('oAvg').value=opt.avg;$('oPole').value=opt.pole;$('oTol').value=opt.tol;$('oFmt').value=opt.fmt;$('oNoise').value=String(opt.noise);
+}
+$('sName').onchange=e=>{site.name=e.target.value||'My property';saveSite()};
+$('sCrs').onchange=e=>{
+ if(site.points.length&&!confirm('Changing the coordinate system re-expresses the recorded points. Continue?')){e.target.value=site.crs;return}
+ const pts=site.points.map(p=>({p,ll:{lat:p.lat,lon:p.lon}}));const oll=site.origin?crs().p.inv(site.origin.x,site.origin.y):null;
+ site.crs=e.target.value;
+ if(oll){const o=crs().p.fwd(oll.lat,oll.lon);site.origin={x:o.x,y:o.y}}
+ for(const {p,ll} of pts){const s=crs().p.fwd(ll.lat,ll.lon);p.n=+s.y.toFixed(3);p.e=+s.x.toFixed(3)}
+ computeK();if(me.ll)me.g=geoToG(me.ll.lat,me.ll.lon);if(sim.g&&me.g)sim.g={...me.g};vertCache=null;target=null;saveSite();renderMenu();renderStats();renderBar();fitAll();
+};
+$('sElev').onchange=e=>{const v=parseFloat(e.target.value);site.elevFt=isNaN(v)?null:v;computeK();vertCache=null;saveSite();renderMenu()};
+$('oAvg').onchange=e=>{opt.avg=Math.max(1,Math.min(300,parseInt(e.target.value,10)||10));saveOpt()};
+$('oPole').onchange=e=>{opt.pole=parseFloat(e.target.value)||0;saveOpt()};
+$('oTol').onchange=e=>{opt.tol=Math.max(0.125,parseFloat(e.target.value)||1);saveOpt()};
+$('oFmt').onchange=e=>{opt.fmt=e.target.value;saveOpt();renderBar()};
+$('oNoise').onchange=e=>{opt.noise=parseFloat(e.target.value);saveOpt()};
+let lock=null;
+async function getLock(){try{if('wakeLock' in navigator){lock=await navigator.wakeLock.request('screen');$('bWake').textContent='Screen stays on';$('bWake').className='hot';lock.addEventListener('release',()=>{$('bWake').textContent='Keep screen on';$('bWake').className=''})}else $('bWake').textContent='Not supported here'}catch(e){$('bWake').textContent='Blocked here'}}
+$('bWake').onclick=getLock;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&lock)getLock()});
+$('bReset').onclick=()=>confirmBox('Start a new site?','Deletes all points, the plan and the site origin.',()=>{site={name:'My property',crs:null,elevFt:null,origin:null,points:[],next:1};plan=null;vertCache=null;target=null;sim.g=null;me.g=null;saveSite();savePlan();computeK();hide('shMenu');setSource(opt.src)});
+
+// ================= Sheets & controls =================
+function show(id){$(id).classList.add('show')}
+function hide(id){$(id).classList.remove('show')}
+document.querySelectorAll('.sheet').forEach(s=>{s.addEventListener('click',e=>{if(e.target===s||e.target.hasAttribute('data-close')){s.classList.remove('show');if(s.id==='shRec')rec=null;if(s.id==='shPick'){pickMode=null;msg('')}}})});
+let cfFn=null;function confirmBox(t,b,fn){$('cfT').textContent=t;$('cfB').textContent=b;cfFn=fn;show('shConfirm')}
+$('cfOk').onclick=()=>{hide('shConfirm');cfFn&&cfFn()};
+let msgT=0;function msg(t,ms){const m=$('msg');m.textContent=t;m.className=t?'show':'';clearTimeout(msgT);if(t&&ms)msgT=setTimeout(()=>m.className='',ms)}
+$('bRec').onclick=openRec;$('rGo').onclick=startRec;
+$('bStake').onclick=()=>{
+ if(target){setTarget(null);return}
+ if(!stakeTargets().length){msg('Load a plan (Plan › Load demo plan) or record points first.',3500);return}
+ pickMode='stake';msg('Tap a plan corner or recorded point to stake.');fitAll();
+};
+$('bPlan').onclick=()=>{renderPlanSheet();show('shPlan')};
+$('bPts').onclick=()=>{renderPts();show('shPts')};
+$('bSrc').onclick=()=>setSource(opt.src==='sim'?'gps':'sim');
+$('bMenu').onclick=()=>{renderMenu();show('shMenu')};
+
+// test hook
+window.__rtkl={CRS,parseDXF,fmtLen,state:()=>({site,plan,me,target,K,view})};
+
+setSource(opt.src);renderBar();renderStats();
+if(!site.points.length&&!plan)msg('Simulator is on: tap the map to walk. Plan › Load demo plan to try stakeout. Tap Sim to switch to the phone GPS.',7000);
+}
+</script>
+</body>
+</html>
