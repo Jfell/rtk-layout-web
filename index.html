@@ -28,6 +28,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #mapbtns{position:absolute;right:10px;top:10px;display:grid;gap:8px}
 #mapbtns button{width:48px;height:48px;padding:0;font-size:22px;background:rgba(0,0,0,.62)}
 #mapbtns button.hot{background:var(--green)}
+#attrib{position:absolute;right:6px;bottom:4px;font:11px Barlow;color:#c9d1ca;text-shadow:0 0 3px #000;max-width:60%;text-align:right}
 #scale{position:absolute;left:10px;bottom:10px;font:600 13px Barlow;color:var(--dim)}
 #scale i{display:block;height:4px;border:2px solid var(--dim);border-top:0;margin-bottom:2px}
 #stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
@@ -81,8 +82,10 @@ progress{width:100%;height:10px;accent-color:var(--green)}
    <button id="zout" aria-label="Zoom out">−</button>
    <button id="follow" aria-label="Follow my position" class="hot" style="font-size:20px">◎</button>
    <button id="fit" aria-label="Fit plan and points" style="font-size:13px">FIT</button>
+   <button id="sat" aria-label="Satellite imagery" style="font-size:13px">SAT</button>
   </div>
   <div id="scale"><i id="scaleBar"></i><span id="scaleTxt"></span></div>
+  <div id="attrib"></div>
  </div>
  <div id="stats">
   <div><b id="stQ">--</b><span>fix</span></div>
@@ -199,7 +202,7 @@ const CRS={
 function meanRadius(lat){const s=Math.sin(rad(lat)),w=1-GRS80.e2*s*s;return GRS80.a*Math.sqrt(1-GRS80.e2)/w}
 
 // ================= State =================
-let opt=Object.assign({avg:10,pole:6.56,tol:1,fmt:'ftin',noise:0.01,zoom:8,src:'sim'},store.get('opt',{}));
+let opt=Object.assign({sat:'usgs',avg:10,pole:6.56,tol:1,fmt:'ftin',noise:0.01,zoom:8,src:'sim'},store.get('opt',{}));
 let site=store.get('site',null)||{name:'My property',crs:null,elevFt:null,origin:null,points:[],next:1};
 let plan=store.get('plan',null); // {name,units,mode,ents:[...],xf:{tx,ty,c,s,cx,cy}}
 const saveOpt=()=>store.set('opt',opt),saveSite=()=>store.set('site',site),savePlan=()=>store.set('plan',plan);
@@ -376,13 +379,60 @@ let view={cx:0,cy:0,s:opt.zoom}; // s = px per ft, north up
 let follow=true;
 const toPx=g=>({x:W/2+(g.x-view.cx)*view.s,y:H/2-(g.y-view.cy)*view.s});
 const toG=(px,py)=>({x:view.cx+(px-W/2)/view.s,y:view.cy-(py-H/2)/view.s});
+// ================= Satellite imagery =================
+// Web Mercator tiles warped into the ground frame: each tile's corners are
+// projected through State Plane, so imagery lines up with grid convergence.
+const SAT={
+ usgs:{name:'USGS',max:16,url:(z,x,y)=>`https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`,attr:'Imagery: USGS The National Map'},
+ esri:{name:'Esri',max:19,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,attr:'Imagery: Esri, Maxar, Earthstar Geographics'},
+};
+const satOrder=['off','usgs','esri'];
+const tiles=new Map();let tileFails=0;
+const tile2lon=(x,z)=>x/2**z*360-180;
+const tile2lat=(y,z)=>{const n=Math.PI-2*Math.PI*y/2**z;return deg(Math.atan(Math.sinh(n)))};
+const lon2tile=(lon,z)=>(lon+180)/360*2**z;
+const lat2tile=(lat,z)=>{const r=rad(lat);return(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*2**z};
+function getTile(src,z,x,y){
+ const k=src+'/'+z+'/'+x+'/'+y;let t=tiles.get(k);
+ if(!t){t={img:new Image(),ok:false,bad:false,used:0};t.img.onload=()=>{t.ok=true;tileFails=0};t.img.onerror=()=>{t.bad=true;tileFails++};t.img.src=SAT[src].url(z,x,y);tiles.set(k,t);
+  if(tiles.size>400){const old=[...tiles.entries()].sort((a,b)=>a[1].used-b[1].used).slice(0,100);for(const [kk] of old)tiles.delete(kk)}}
+ t.used=performance.now();return t;
+}
+function drawImagery(){
+ const src=opt.sat;if(!SAT[src]||!site.origin)return;
+ const c=gToGeo({x:view.cx,y:view.cy});
+ const mppScreen=FT/view.s;
+ let z=Math.round(Math.log2(156543.03*Math.cos(rad(c.lat))/mppScreen*Math.min(DPR,1.5)));
+ z=Math.max(3,Math.min(SAT[src].max,z));
+ const corners=[toG(0,0),toG(W,0),toG(0,H),toG(W,H)].map(gToGeo);
+ const lats=corners.map(p=>p.lat),lons=corners.map(p=>p.lon);
+ const x0=Math.floor(lon2tile(Math.min(...lons),z)),x1=Math.floor(lon2tile(Math.max(...lons),z));
+ const y0=Math.floor(lat2tile(Math.max(...lats),z)),y1=Math.floor(lat2tile(Math.min(...lats),z));
+ if((x1-x0+1)*(y1-y0+1)>80)return;
+ for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+  let t=getTile(src,z,tx,ty),iz=z,sx=0,sy=0,sw=256;
+  if(!t.ok){ // fall back to a loaded parent tile while this one loads
+   for(let up=1;up<=4&&!t.ok;up++){const pz=z-up;if(pz<0)break;const px=tx>>up,py=ty>>up,pt=tiles.get(src+'/'+pz+'/'+px+'/'+py);if(pt&&pt.ok){t=pt;sw=256/2**up;sx=(tx-(px<<up))*sw;sy=(ty-(py<<up))*sw}}
+   if(!t.ok)continue;
+  }
+  const geo=(x,y)=>toPx(geoToG(tile2lat(y,z),tile2lon(x,z)));
+  const a=geo(tx,ty),b=geo(tx+1,ty),d=geo(tx,ty+1);
+  // affine: image (sx..sx+sw, sy..sy+sw) -> a,b,d; overlap 0.5px to hide seams
+  const f=(sw+0.5)/sw;
+  ctx.setTransform(DPR*(b.x-a.x)/sw*f,DPR*(b.y-a.y)/sw*f,DPR*(d.x-a.x)/sw*f,DPR*(d.y-a.y)/sw*f,DPR*a.x,DPR*a.y);
+  ctx.drawImage(t.img,sx,sy,sw,sw,0,0,sw,sw);
+ }
+ ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+function renderSatBtn(){$('sat').textContent=opt.sat==='off'?'SAT':SAT[opt.sat].name.toUpperCase();$('sat').className=opt.sat==='off'?'':'hot';$('attrib').textContent=SAT[opt.sat]?SAT[opt.sat].attr:''}
 function draw(){
  requestAnimationFrame(draw);
  if(!W)return;
  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+ if(opt.sat!=='off'){drawImagery();if(tileFails>8&&!draw.warned){draw.warned=1;msg('Satellite tiles are not loading here (offline, or this page blocks outside images).',5000)}}
  // grid every 10/50/100 ft
  const step=[1,5,10,50,100,500,1000].find(s=>s*view.s>=40)||1000;
- ctx.strokeStyle='#1f2622';ctx.lineWidth=1;ctx.beginPath();
+ ctx.strokeStyle=opt.sat!=='off'?'rgba(255,255,255,.12)':'#1f2622';ctx.lineWidth=1;ctx.beginPath();
  const g0=toG(0,H),g1=toG(W,0);
  for(let x=Math.floor(g0.x/step)*step;x<=g1.x;x+=step){const p=toPx({x,y:0});ctx.moveTo(p.x,0);ctx.lineTo(p.x,H)}
  for(let y=Math.floor(g0.y/step)*step;y<=g1.y;y+=step){const p=toPx({x:0,y});ctx.moveTo(0,p.y);ctx.lineTo(W,p.y)}
@@ -391,7 +441,7 @@ function draw(){
  $('scaleBar').style.width=(step*view.s)+'px';$('scaleTxt').textContent=step+' ft';
  // plan
  if(plan){
-  ctx.strokeStyle='#cfd8d0';ctx.lineWidth=1.5;ctx.beginPath();
+  ctx.strokeStyle=opt.sat!=='off'?'#ffffff':'#cfd8d0';ctx.lineWidth=opt.sat!=='off'?2:1.5;ctx.beginPath();
   for(const e of plan.ents){
    if(e.t==='L'){const a=toPx(planToG(e.p[0],e.p[1])),b=toPx(planToG(e.p[2],e.p[3]));ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}
    else if(e.t==='P'){for(let i=0;i<e.p.length;i+=2){const a=toPx(planToG(e.p[i],e.p[i+1]));i?ctx.lineTo(a.x,a.y):ctx.moveTo(a.x,a.y)}if(e.closed){const a=toPx(planToG(e.p[0],e.p[1]));ctx.lineTo(a.x,a.y)}}
@@ -447,6 +497,7 @@ $('follow').onclick=()=>setFollow(!follow);
 $('zin').onclick=()=>view.s=Math.min(200,view.s*1.5);
 $('zout').onclick=()=>view.s=Math.max(0.05,view.s/1.5);
 $('fit').onclick=fitAll;
+$('sat').onclick=()=>{opt.sat=satOrder[(satOrder.indexOf(opt.sat)+1)%satOrder.length];draw.warned=0;tileFails=0;saveOpt();renderSatBtn()};
 function fitAll(){
  const P=[];if(plan)for(const v of planVerts())P.push(v.g);for(const p of site.points)P.push(ptG(p));if(me.g)P.push(me.g);
  if(!P.length)return;const xs=P.map(p=>p.x),ys=P.map(p=>p.y);
@@ -654,7 +705,7 @@ $('bMenu').onclick=()=>{renderMenu();show('shMenu')};
 // test hook
 window.__rtkl={CRS,parseDXF,fmtLen,state:()=>({site,plan,me,target,K,view})};
 
-setSource(opt.src);renderBar();renderStats();
+setSource(opt.src);renderBar();renderStats();renderSatBtn();
 if(!site.points.length&&!plan)msg('Simulator is on: tap the map to walk. Plan › Load demo plan to try stakeout. Tap Sim to switch to the phone GPS.',7000);
 }
 </script>
