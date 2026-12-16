@@ -14,8 +14,8 @@ Single-page layout and stakeout prototype for Safari on iPhone/iPad, companion t
 - Stakeout works in ground distances: State Plane is scaled by the combined (grid × elevation)
   factor at the site, so the numbers match a tape. Exports stay in State Plane.
 - **Satellite imagery** under the plan (SAT button cycles off / USGS / Esri). USGS is public
-  domain; Esri World Imagery is sharper (to about 1 ft) but its terms limit use to personal and
-  development work without an ArcGIS account. Tiles are warped through State Plane so they line
+  domain; Esri World Imagery is sharper (to about 1 ft); check Esri's terms of use before any
+  public or App Store release. Tiles are warped through State Plane so they line
   up with grid north. Imagery is only good to a few feet, so it's for orientation, not layout.
 - **Export** PNEZD CSV and GeoJSON. Everything is kept in the browser's local storage.
 - **Simulator**: tap the map to walk there, with RTK fix, float or phone-GPS noise. Plan ›
